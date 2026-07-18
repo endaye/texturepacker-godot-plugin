@@ -26,9 +26,8 @@ extends EditorImportPlugin
 
 enum Preset { PRESET_DEFAULT }
 
-const ANIMATION_FPS := 10
-const ANIMATION_FRAME_DURATION := 1.0 / ANIMATION_FPS
 const ANIMATION_LIBRARY_SUFFIX := ".animations.tres"
+const AnimationLibraryBuilder := preload("animation_library_builder.gd")
 
 
 func _get_importer_name():
@@ -193,61 +192,10 @@ func create_animation_library(libraryFile, animations, spriteFrames, r_gen_files
 	if animations.is_empty():
 		return true
 
-	var previousLibrary = load_previous_animation_library(libraryFile)
-	var library = AnimationLibrary.new()
-	for animation in animations:
-		var settings = animation_settings_for(previousLibrary, animation.name)
-		var frames = animation.frames.map(func(frameName): return spriteFrames[frameName])
-		library.add_animation(animation.name, create_animation(frames, settings))
-
-	if not save_resource(libraryFile, library):
+	if not AnimationLibraryBuilder.new().build(libraryFile, animations, spriteFrames):
 		return false
-	library.take_over_path(libraryFile)
 	r_gen_files.push_back(libraryFile)
 	return true
-
-
-func load_previous_animation_library(libraryFile):
-	if not ResourceLoader.exists(libraryFile, "AnimationLibrary"):
-		return null
-	var library = ResourceLoader.load(libraryFile, "AnimationLibrary", ResourceLoader.CACHE_MODE_REPLACE_DEEP)
-	return library if library is AnimationLibrary else null
-
-
-# keep loop mode and per-frame speed the user set on a previous import
-func animation_settings_for(previousLibrary, animationName):
-	var settings = {"loop_mode": Animation.LOOP_LINEAR, "frame_duration": ANIMATION_FRAME_DURATION}
-	if not previousLibrary or not previousLibrary.has_animation(animationName):
-		return settings
-
-	var previousAnimation = previousLibrary.get_animation(animationName)
-	settings.loop_mode = previousAnimation.loop_mode
-	var regionTrack = previousAnimation.find_track(".:texture:region", Animation.TYPE_VALUE)
-	if regionTrack == -1:
-		return settings
-
-	var previousFrameCount = previousAnimation.track_get_key_count(regionTrack)
-	if previousFrameCount > 0 and previousAnimation.length > 0:
-		settings.frame_duration = previousAnimation.length / previousFrameCount
-	return settings
-
-
-func create_animation(frames, settings):
-	var animation = Animation.new()
-	animation.loop_mode = settings.loop_mode
-	animation.length = frames.size() * settings.frame_duration
-	add_animation_track(animation, ".:texture:atlas", frames.map(func(frame): return frame.texture), settings.frame_duration)
-	add_animation_track(animation, ".:texture:region", frames.map(func(frame): return frame.region), settings.frame_duration)
-	add_animation_track(animation, ".:texture:margin", frames.map(func(frame): return frame.margin), settings.frame_duration)
-	return animation
-
-
-func add_animation_track(animation, trackPath, values, frameDuration):
-	var track = animation.add_track(Animation.TYPE_VALUE)
-	animation.track_set_path(track, trackPath)
-	animation.value_track_set_update_mode(track, Animation.UPDATE_DISCRETE)
-	for index in values.size():
-		animation.track_insert_key(track, index * frameDuration, values[index])
 
 
 func save_resource(name, resource):

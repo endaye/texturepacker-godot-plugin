@@ -93,6 +93,10 @@ you don't need to touch the library at all:
   with **Auto-detect animations** enabled)
 * Animations drive `atlas`, `region` and `margin` of a single `AtlasTexture`
   for AnimationPlayer + Sprite2D — trimmed sprites and multipack sheets work
+* Atlas and margin tracks only contain keyframes where the value changes —
+  a single-page sheet keys the atlas once at the start
+* Reimports update the `AnimationLibrary` in place, so AnimationPlayers in
+  open scenes pick up sheet changes without a scene reload
 * Loop mode and speed changed in the Godot editor are preserved on reimport
 * An existing `<sheet>.animations.tres` is never deleted
 * Fixed: with normal maps, generated resources embedded duplicate copies of

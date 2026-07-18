@@ -1,0 +1,114 @@
+# The MIT License (MIT)
+#
+# Copyright (c) 2018 Andreas Loew / CodeAndWeb GmbH www.codeandweb.com
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+# Builds the AnimationLibrary for a sheet. Free of editor dependencies so the
+# headless test suite can exercise the reimport behavior directly.
+
+extends RefCounted
+
+const ANIMATION_FPS := 10
+const ANIMATION_FRAME_DURATION := 1.0 / ANIMATION_FPS
+
+
+func build(libraryFile, animations, spriteFrames) -> bool:
+	var library = load_existing_library(libraryFile)
+	remove_deleted_animations(library, animations)
+	for animation in animations:
+		var settings = animation_settings_for(library, animation.name)
+		var frames = animation.frames.map(func(frameName): return spriteFrames[frameName])
+		library.add_animation(animation.name, create_animation(frames, settings))
+
+	if ResourceSaver.save(library, libraryFile) != OK:
+		printerr("Failed to save resource " + libraryFile)
+		return false
+	library.take_over_path(libraryFile)
+	return true
+
+
+# AnimationPlayers in open scenes hold a reference to the cached library —
+# update that instance in place so a reimport shows up without a scene reload
+func load_existing_library(libraryFile):
+	if ResourceLoader.exists(libraryFile, "AnimationLibrary"):
+		var library = ResourceLoader.load(libraryFile, "AnimationLibrary", ResourceLoader.CACHE_MODE_REPLACE_DEEP)
+		if library is AnimationLibrary:
+			return library
+	return AnimationLibrary.new()
+
+
+func remove_deleted_animations(library, animations):
+	var currentNames = animations.map(func(animation): return animation.name)
+	for existingName in library.get_animation_list():
+		if not currentNames.has(String(existingName)):
+			library.remove_animation(existingName)
+
+
+# keep loop mode and per-frame speed the user set on a previous import
+func animation_settings_for(library, animationName):
+	var settings = {"loop_mode": Animation.LOOP_LINEAR, "frame_duration": ANIMATION_FRAME_DURATION}
+	if not library.has_animation(animationName):
+		return settings
+
+	var previousAnimation = library.get_animation(animationName)
+	settings.loop_mode = previousAnimation.loop_mode
+	var regionTrack = previousAnimation.find_track(".:texture:region", Animation.TYPE_VALUE)
+	if regionTrack == -1:
+		return settings
+
+	var previousFrameCount = previousAnimation.track_get_key_count(regionTrack)
+	if previousFrameCount > 0 and previousAnimation.length > 0:
+		settings.frame_duration = previousAnimation.length / previousFrameCount
+	return settings
+
+
+# the region track keeps one key per frame — it carries the frame timing that
+# the reimport merge reads back; atlas and margin only key value changes
+func create_animation(frames, settings):
+	var animation = Animation.new()
+	animation.loop_mode = settings.loop_mode
+	animation.length = frames.size() * settings.frame_duration
+	add_animation_track(animation, ".:texture:atlas", keys_on_change(frames.map(func(frame): return frame.texture)), settings.frame_duration)
+	add_animation_track(animation, ".:texture:region", keys_per_frame(frames.map(func(frame): return frame.region)), settings.frame_duration)
+	add_animation_track(animation, ".:texture:margin", keys_on_change(frames.map(func(frame): return frame.margin)), settings.frame_duration)
+	return animation
+
+
+func keys_per_frame(values):
+	var keys = []
+	for index in values.size():
+		keys.append({"index": index, "value": values[index]})
+	return keys
+
+
+func keys_on_change(values):
+	var keys = []
+	for index in values.size():
+		if index == 0 or values[index] != values[index - 1]:
+			keys.append({"index": index, "value": values[index]})
+	return keys
+
+
+func add_animation_track(animation, trackPath, keys, frameDuration):
+	var track = animation.add_track(Animation.TYPE_VALUE)
+	animation.track_set_path(track, trackPath)
+	animation.value_track_set_update_mode(track, Animation.UPDATE_DISCRETE)
+	for key in keys:
+		animation.track_insert_key(track, key.index * frameDuration, key.value)

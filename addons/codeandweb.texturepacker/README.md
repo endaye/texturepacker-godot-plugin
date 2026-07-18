@@ -93,8 +93,10 @@ you don't need to touch the library at all:
   with **Auto-detect animations** enabled)
 * Animations drive `atlas`, `region` and `margin` of a single `AtlasTexture`
   for AnimationPlayer + Sprite2D — trimmed sprites and multipack sheets work
-* Atlas and margin tracks only contain keyframes where the value changes —
-  a single-page sheet keys the atlas once at the start
+* Atlas and margin tracks only key each run of equal values at its first and
+  last frame — sparse, but still correct when playing in reverse
+  (`play_backwards()` or a negative `speed_scale`), where Godot applies
+  discrete keys only as the playhead crosses them
 * Reimports update the `AnimationLibrary` in place, so AnimationPlayers in
   open scenes pick up sheet changes without a scene reload
 * Loop mode and speed changed in the Godot editor are preserved on reimport

@@ -80,14 +80,14 @@ func animation_settings_for(library, animationName):
 
 
 # the region track keeps one key per frame — it carries the frame timing that
-# the reimport merge reads back; atlas and margin only key value changes
+# the reimport merge reads back; atlas and margin only key run boundaries
 func create_animation(frames, settings):
 	var animation = Animation.new()
 	animation.loop_mode = settings.loop_mode
 	animation.length = frames.size() * settings.frame_duration
-	add_animation_track(animation, ".:texture:atlas", keys_on_change(frames.map(func(frame): return frame.texture)), settings.frame_duration)
+	add_animation_track(animation, ".:texture:atlas", keys_at_run_boundaries(frames.map(func(frame): return frame.texture)), settings.frame_duration)
 	add_animation_track(animation, ".:texture:region", keys_per_frame(frames.map(func(frame): return frame.region)), settings.frame_duration)
-	add_animation_track(animation, ".:texture:margin", keys_on_change(frames.map(func(frame): return frame.margin)), settings.frame_duration)
+	add_animation_track(animation, ".:texture:margin", keys_at_run_boundaries(frames.map(func(frame): return frame.margin)), settings.frame_duration)
 	return animation
 
 
@@ -98,10 +98,15 @@ func keys_per_frame(values):
 	return keys
 
 
-func keys_on_change(values):
+# each run of equal values is keyed at its first AND last frame: backward
+# playback applies keys only as they are crossed, so the run-end key is what
+# restores the earlier value when playing across a change in reverse
+func keys_at_run_boundaries(values):
 	var keys = []
 	for index in values.size():
-		if index == 0 or values[index] != values[index - 1]:
+		var startsRun = index == 0 or values[index] != values[index - 1]
+		var endsRun = index == values.size() - 1 or values[index] != values[index + 1]
+		if startsRun or endsRun:
 			keys.append({"index": index, "value": values[index]})
 	return keys
 

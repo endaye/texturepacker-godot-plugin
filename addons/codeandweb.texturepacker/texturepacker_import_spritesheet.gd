@@ -28,6 +28,7 @@ enum Preset { PRESET_DEFAULT }
 
 const ANIMATION_LIBRARY_SUFFIX := ".animations.tres"
 const AnimationLibraryBuilder := preload("animation_library_builder.gd")
+const SpriteSheetValidator := preload("sprite_sheet_validator.gd")
 
 
 func _get_importer_name():
@@ -189,13 +190,28 @@ func margin_rect(sprite):
 
 
 func create_animation_library(libraryFile, animations, spriteFrames, r_gen_files):
-	if animations.is_empty():
+	var importable = importable_animations(animations, spriteFrames)
+	if importable.is_empty():
 		return true
 
-	if not AnimationLibraryBuilder.new().build(libraryFile, animations, spriteFrames):
+	if not AnimationLibraryBuilder.new().build(libraryFile, importable, spriteFrames):
 		return false
 	r_gen_files.push_back(libraryFile)
 	return true
+
+
+# an animation may reference a sprite that is not on this sheet (scaling
+# variants with sprite filters, multi-sheet projects) — skip just that
+# animation so the rest of the sheet still imports
+func importable_animations(animations, spriteFrames):
+	var result = []
+	for animation in animations:
+		var missing = animation.frames.filter(func(frameName): return not spriteFrames.has(frameName))
+		if missing.is_empty():
+			result.append(animation)
+		else:
+			printerr("Skipping animation \"%s\": no sprite named \"%s\" in this sheet" % [animation.name, missing[0]])
+	return result
 
 
 func save_resource(name, resource):
@@ -213,14 +229,22 @@ func read_sprite_sheet(fileName):
 	if not file:
 		printerr("Failed to load "+fileName)
 		return null
-		
-	var text = file.get_as_text()
-	var dict = JSON.parse_string(text)
-	if dict == null:
-		printerr("Invalid json data in "+fileName)
 
+	var text = file.get_as_text()
 	file.close()
-	return dict
+
+	var sheet = JSON.parse_string(text)
+	if sheet == null:
+		printerr("Invalid json data in "+fileName)
+		return null
+
+	var validator = SpriteSheetValidator.new()
+	var formatError = validator.format_error(sheet)
+	if formatError != "":
+		printerr("%s: %s. %s" % [fileName, formatError, validator.exporter_hint(sheet)])
+		return null
+
+	return sheet
 
 
 func get_all_tres_files_recursive(folder_path: String) -> PackedStringArray:

@@ -28,6 +28,13 @@ extends RefCounted
 const ANIMATION_FPS := 10
 const ANIMATION_FRAME_DURATION := 1.0 / ANIMATION_FPS
 
+const ATLAS_TRACK := ".:texture:atlas"
+const REGION_TRACK := ".:texture:region"
+const MARGIN_TRACK := ".:texture:margin"
+
+# how many frames the previous import wrote — see frame_count_of
+const FRAME_COUNT_META := "texturepacker_frame_count"
+
 
 func build(libraryFile, animations, spriteFrames) -> bool:
 	var library = load_existing_library(libraryFile)
@@ -69,14 +76,25 @@ func animation_settings_for(library, animationName):
 
 	var previousAnimation = library.get_animation(animationName)
 	settings.loop_mode = previousAnimation.loop_mode
-	var regionTrack = previousAnimation.find_track(".:texture:region", Animation.TYPE_VALUE)
-	if regionTrack == -1:
-		return settings
-
-	var previousFrameCount = previousAnimation.track_get_key_count(regionTrack)
+	var previousFrameCount = frame_count_of(previousAnimation)
 	if previousFrameCount > 0 and previousAnimation.length > 0:
 		settings.frame_duration = previousAnimation.length / previousFrameCount
 	return settings
+
+
+# The per-frame speed is length / frame count, so the frame count has to be the
+# one the previous import WROTE, not the keys currently on the track: deleting a
+# single region key in the Godot editor would otherwise stretch every remaining
+# frame on the next import. Libraries written before this metadata existed fall
+# back to counting keys, which is what they were built with anyway.
+func frame_count_of(animation) -> int:
+	if animation.has_meta(FRAME_COUNT_META):
+		return int(animation.get_meta(FRAME_COUNT_META))
+
+	var regionTrack = animation.find_track(REGION_TRACK, Animation.TYPE_VALUE)
+	if regionTrack == -1:
+		return 0
+	return animation.track_get_key_count(regionTrack)
 
 
 # the region track keeps one key per frame — it carries the frame timing that
@@ -85,9 +103,10 @@ func create_animation(frames, settings):
 	var animation = Animation.new()
 	animation.loop_mode = settings.loop_mode
 	animation.length = frames.size() * settings.frame_duration
-	add_animation_track(animation, ".:texture:atlas", keys_at_run_boundaries(frames.map(func(frame): return frame.texture)), settings.frame_duration)
-	add_animation_track(animation, ".:texture:region", keys_per_frame(frames.map(func(frame): return frame.region)), settings.frame_duration)
-	add_animation_track(animation, ".:texture:margin", keys_at_run_boundaries(frames.map(func(frame): return frame.margin)), settings.frame_duration)
+	animation.set_meta(FRAME_COUNT_META, frames.size())
+	add_animation_track(animation, ATLAS_TRACK, keys_at_run_boundaries(frames.map(func(frame): return frame.texture)), settings.frame_duration)
+	add_animation_track(animation, REGION_TRACK, keys_per_frame(frames.map(func(frame): return frame.region)), settings.frame_duration)
+	add_animation_track(animation, MARGIN_TRACK, keys_at_run_boundaries(frames.map(func(frame): return frame.margin)), settings.frame_duration)
 	return animation
 
 
